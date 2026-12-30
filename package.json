@@ -22,10 +22,9 @@
     "lint:check": "tsc --noEmit"
   },
   "dependencies": {
-    "@ostro/auth": "^2.0.0",
     "@ostro/console": "^2.0.0",
-    "@ostro/contracts": "^2.0.0",
-    "@ostro/support": "^2.0.0"
+    "@ostro/contracts": "^2.1.0",
+    "@ostro/support": "^2.1.0"
   },
   "engines": {
     "node": ">=22.0.0"

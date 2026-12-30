@@ -27,7 +27,11 @@ npx ts-node assistant package:publish --provider="PermissionServiceProvider"
 
 This publishes:
 - `config/permission.ts`
-- `database/migrations/create_permission_tables.ts`
+- `database/migrations/YYYY_MM_DD_HHMMSS_create_permissions_table.ts`
+- `database/migrations/YYYY_MM_DD_HHMMSS_create_roles_table.ts`
+- `database/migrations/YYYY_MM_DD_HHMMSS_create_model_has_permissions_table.ts`
+- `database/migrations/YYYY_MM_DD_HHMMSS_create_model_has_roles_table.ts`
+- `database/migrations/YYYY_MM_DD_HHMMSS_create_role_has_permissions_table.ts`
 
 3. Add `HasRoles` to your `User` model using `@ostro/support/function`'s `implement()`:
 

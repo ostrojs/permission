@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import ServiceProvider from '@ostro/support/serviceProvider';
 import PermissionRegistrar, { InMemoryPermissionStore } from './permissionRegistrar';
@@ -18,6 +19,14 @@ import { requirePermissionConfig } from './exceptions/permissionConfigNotFound';
  */
 class PermissionServiceProvider extends ServiceProvider {
     declare public $app: any;
+
+    protected static readonly MIGRATION_STUBS = [
+        'create_permissions_table',
+        'create_roles_table',
+        'create_model_has_permissions_table',
+        'create_model_has_roles_table',
+        'create_role_has_permissions_table',
+    ] as const;
 
     /**
      * Register PermissionRegistrar, StartPermission middleware, and PermissionCommands singletons.
@@ -70,10 +79,9 @@ class PermissionServiceProvider extends ServiceProvider {
      */
     public boot(): void {
         if (typeof (this as any).publishes === 'function') {
-            const isTs = this.$app?.config?.get?.('app.typescript') !== false;
-            const ext = isTs ? 'ts' : 'js';
             const basePath =
                 typeof this.$app?.basePath === 'function' ? this.$app.basePath() : process.cwd();
+            const ext = this.isTypeScript() ? 'ts' : 'js';
             const stubsDir = path.join(__dirname, 'stubs');
 
             (this as any).publishes(
@@ -86,15 +94,18 @@ class PermissionServiceProvider extends ServiceProvider {
                 'permission-config'
             );
 
-            (this as any).publishes(
-                {
-                    [path.join(stubsDir, `create_permission_tables.${ext}.stub`)]: path.join(
-                        basePath,
-                        `database/migrations/create_permission_tables.${ext}`
-                    ),
-                },
-                'permission-migrations'
-            );
+            const baseTime = Date.now();
+            const migrationPaths: Record<string, string> = {};
+            PermissionServiceProvider.MIGRATION_STUBS.forEach((name, index) => {
+                migrationPaths[path.join(stubsDir, `${name}.${ext}.stub`)] = this.resolveMigrationPath(
+                    basePath,
+                    name,
+                    ext,
+                    new Date(baseTime + index * 1000)
+                );
+            });
+
+            (this as any).publishes(migrationPaths, 'permission-migrations');
         }
 
         if (!this.$app['config']?.get?.('permission')) {
@@ -110,6 +121,69 @@ class PermissionServiceProvider extends ServiceProvider {
         if (registrar && gate) {
             registrar.registerPermissions(gate);
         }
+    }
+
+    /**
+     * Determine if the application is using TypeScript.
+     * Mirrors `@ostro/console` (`Command.isTypeScript`) and `@ostro/database` (`MigrationCreator.isTypeScript`).
+     */
+    protected isTypeScript(): boolean {
+        if (!this.$app) {
+            return false;
+        }
+        try {
+            if (this.$app['config']) {
+                const configVal =
+                    typeof this.$app['config'].get === 'function'
+                        ? this.$app['config'].get('app.typescript')
+                        : this.$app['config']['app.typescript'];
+                if (typeof configVal === 'boolean') {
+                    return configVal;
+                }
+            }
+        } catch {
+            // fallback to filesystem detection
+        }
+        if (typeof this.$app?.basePath !== 'function') {
+            return false;
+        }
+        try {
+            const basePath = this.$app.basePath();
+            return (
+                fs.existsSync(path.join(basePath, 'tsconfig.json')) ||
+                fs.existsSync(path.join(basePath, 'tsconfig.build.json')) ||
+                fs.existsSync(path.join(basePath, 'app.ts'))
+            );
+        } catch {
+            return false;
+        }
+    }
+
+    /**
+     * Resolve a timestamped migration path (`YYYY_MM_DD_HHMMSS_<migrationName>.<ext>`),
+     * reusing an already-published `*_<migrationName>.<ext>` file if present.
+     */
+    protected resolveMigrationPath(
+        basePath: string,
+        migrationName: string,
+        ext: string,
+        date: Date = new Date()
+    ): string {
+        const migrationsDir = path.join(basePath, 'database/migrations');
+        const suffix = `_${migrationName}.${ext}`;
+        if (fs.existsSync(migrationsDir)) {
+            const existing = fs
+                .readdirSync(migrationsDir)
+                .find((file) => file.endsWith(suffix));
+            if (existing) {
+                return path.join(migrationsDir, existing);
+            }
+        }
+        const pad = (n: number) => String(n).padStart(2, '0');
+        const timestamp = `${date.getFullYear()}_${pad(date.getMonth() + 1)}_${pad(date.getDate())}_${pad(
+            date.getHours()
+        )}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+        return path.join(migrationsDir, `${timestamp}${suffix}`);
     }
 }
 

@@ -1,4 +1,5 @@
 import Config from '@ostro/support/facades/config';
+import Schema from '@ostro/support/facades/schema';
 import { requirePermissionConfig, type PermissionConfig } from '../exceptions/permissionConfigNotFound';
 
 /**
@@ -21,7 +22,7 @@ class CreatePermissionTables {
         this.$config = requirePermissionConfig(resolved);
     }
 
-    public async up(schema: any): Promise<void> {
+    public async up(schema: any = Schema): Promise<void> {
         const { permissions, roles, role_has_permissions, model_has_roles, model_has_permissions } =
             this.$config.table_names;
         const { role_pivot_key, permission_pivot_key, model_morph_key, team_foreign_key } =
@@ -78,7 +79,7 @@ class CreatePermissionTables {
         });
     }
 
-    public async down(schema: any): Promise<void> {
+    public async down(schema: any = Schema): Promise<void> {
         const { permissions, roles, role_has_permissions, model_has_roles, model_has_permissions } =
             this.$config.table_names;
         await schema.dropIfExists(model_has_permissions);

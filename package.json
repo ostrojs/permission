@@ -1,6 +1,6 @@
 {
   "name": "@ostro/permission",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Laravel/Spatie-style Roles and Permissions (RBAC) for OstroJS",
   "main": "index.js",
   "types": ".typed/index.d.ts",

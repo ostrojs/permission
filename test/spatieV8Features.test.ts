@@ -3,6 +3,7 @@ import {
     Permission,
     Role,
     PermissionRegistrar,
+    InMemoryPermissionStore,
     DatabasePermissionStore,
     PermissionServiceProvider,
     HasRoles,
@@ -481,6 +482,310 @@ describe('@ostro/permission — Spatie v8 Features (Wildcards, Teams, DB Store, 
                 expect(Guard.getDefaultName()).toBe('api');
             } finally {
                 delete (globalThis as any).app;
+            }
+        });
+    });
+
+    describe('Split Migration Stubs, Ostro QueryBuilder, CLI Fallbacks & 100% Branch Coverage', () => {
+        test('InMemoryPermissionStore default teamId parameters', async () => {
+            const store = new InMemoryPermissionStore();
+            const p = await store.createPermission('read', 'web');
+            const r = await store.createRole('viewer', 'web');
+            expect(await store.allRoles()).toHaveLength(1);
+            await store.attachRoleToModel('User', 1, r.id);
+            expect(await store.getModelRoles('User', 1)).toHaveLength(1);
+            await store.detachRoleFromModel('User', 1, r.id);
+            expect(await store.getModelRoles('User', 1)).toHaveLength(0);
+            await store.attachPermissionToModel('User', 1, p.id);
+            expect(await store.getModelPermissions('User', 1)).toHaveLength(1);
+            await store.detachPermissionFromModel('User', 1, p.id);
+            expect(await store.getModelPermissions('User', 1)).toHaveLength(0);
+        });
+
+        test('DatabasePermissionStore handles Ostro Builder .get(), Collection wrappers, non-array, and PG returning objects', async () => {
+            const baseConfig = {
+                table_names: {
+                    roles: 'roles',
+                    permissions: 'permissions',
+                    model_has_permissions: 'model_has_permissions',
+                    model_has_roles: 'model_has_roles',
+                    role_has_permissions: 'role_has_permissions',
+                },
+                column_names: {
+                    role_pivot_key: 'role_id',
+                    permission_pivot_key: 'permission_id',
+                    model_morph_key: 'model_id',
+                    team_foreign_key: 'team_id',
+                },
+                teams: false,
+            };
+
+            let nextSelectReturn: any = [];
+            let nextInsertReturn: any = [{ id: 99 }];
+            const ostroBuilderDb = {
+                table: () => ({
+                    select: () => ({ get: async () => nextSelectReturn }),
+                    insert: async () => nextInsertReturn,
+                }),
+            };
+
+            const store = new DatabasePermissionStore(ostroBuilderDb, baseConfig);
+
+            // 1. Ostro Builder .get() -> Array
+            nextSelectReturn = [{ id: 1, name: 'edit', guard_name: 'web' }];
+            expect(await store.allPermissions()).toHaveLength(1);
+
+            // 2. Collection with .toArray()
+            nextSelectReturn = { toArray: () => [{ id: 2, name: 'view', guard_name: 'web' }] };
+            expect(await store.allPermissions()).toEqual([{ id: 2, name: 'view', guard_name: 'web' }]);
+
+            // 3. Collection with .all()
+            nextSelectReturn = { all: () => [{ id: 3, name: 'delete', guard_name: 'web' }] };
+            expect(await store.allPermissions()).toEqual([{ id: 3, name: 'delete', guard_name: 'web' }]);
+
+            // 4. Null/unexpected return -> []
+            nextSelectReturn = null;
+            expect(await store.allPermissions()).toEqual([]);
+
+            // 5. PG returning [{ id: 99 }] and scalar 77
+            nextInsertReturn = [{ id: 99 }];
+            expect((await store.createPermission('pg-perm', 'web')).id).toBe(99);
+            nextInsertReturn = 77;
+            expect((await store.createRole('scalar-role', 'web')).id).toBe(77);
+        });
+
+        test('PermissionServiceProvider isTypeScript(), split migration publishing, existing file reuse, and command bindings', () => {
+            const fs = require('node:fs');
+            const os = require('node:os');
+            const path = require('node:path');
+            const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ostro-perm-provider-'));
+
+            try {
+                // 1. isTypeScript() with null app
+                const nullProvider: any = new PermissionServiceProvider(null as any);
+                expect(nullProvider.isTypeScript()).toBe(false);
+
+                // 2. Plain object config['app.typescript'] = true
+                const plainCfgProvider: any = new PermissionServiceProvider({ config: { 'app.typescript': true } } as any);
+                expect(plainCfgProvider.isTypeScript()).toBe(true);
+
+                // 3. Throwing config.get falls back to basePath check; missing basePath -> false
+                const throwingNoBase: any = new PermissionServiceProvider({
+                    config: {
+                        get: () => {
+                            throw new Error('boom');
+                        },
+                    },
+                } as any);
+                expect(throwingNoBase.isTypeScript()).toBe(false);
+
+                // 4. Throwing basePath -> false
+                const throwingBase: any = new PermissionServiceProvider({
+                    basePath: () => {
+                        throw new Error('no base');
+                    },
+                } as any);
+                expect(throwingBase.isTypeScript()).toBe(false);
+
+                // 5. Filesystem detection: empty -> false, app.ts -> true, tsconfig.build.json -> true, tsconfig.json -> true
+                const fsProvider: any = new PermissionServiceProvider({ basePath: () => tmpDir } as any);
+                expect(fsProvider.isTypeScript()).toBe(false);
+
+                fs.writeFileSync(path.join(tmpDir, 'app.ts'), '');
+                expect(fsProvider.isTypeScript()).toBe(true);
+                fs.unlinkSync(path.join(tmpDir, 'app.ts'));
+
+                fs.writeFileSync(path.join(tmpDir, 'tsconfig.build.json'), '{}');
+                expect(fsProvider.isTypeScript()).toBe(true);
+                fs.unlinkSync(path.join(tmpDir, 'tsconfig.build.json'));
+
+                fs.writeFileSync(path.join(tmpDir, 'tsconfig.json'), '{}');
+                expect(fsProvider.isTypeScript()).toBe(true);
+                const tsPublished: any[] = [];
+                fsProvider.publishes = (paths: any, group: string) => tsPublished.push({ paths, group });
+                fsProvider.boot();
+                const tsConfigPaths = tsPublished.find((p) => p.group === 'permission-config')?.paths;
+                expect(Object.values(tsConfigPaths)).toEqual([path.join(tmpDir, 'config/permission.ts')]);
+
+                // 6. Existing migration file reuse + default date arg in resolveMigrationPath
+                const migDir = path.join(tmpDir, 'database/migrations');
+                fs.mkdirSync(migDir, { recursive: true });
+                const existingFile = path.join(migDir, '2026_01_01_000000_create_permissions_table.ts');
+                fs.writeFileSync(existingFile, '');
+                expect(fsProvider.resolveMigrationPath(tmpDir, 'create_permissions_table', 'ts')).toBe(existingFile);
+                expect(fsProvider.resolveMigrationPath(tmpDir, 'create_roles_table', 'ts')).toMatch(
+                    /\d{4}_\d{2}_\d{2}_\d{6}_create_roles_table\.ts$/
+                );
+
+                // 7. Register all 4 command singletons + boot publishes 5 split migrations + no basePath fallback
+                const bindings: Record<string, any> = {};
+                const registeredCmds: string[][] = [];
+                const published: Array<{ paths: Record<string, string>; group: string }> = [];
+                const app: any = {
+                    singleton: (name: string, fn: any) => {
+                        bindings[name] = fn;
+                    },
+                    config: {
+                        get: (k: string) =>
+                            k === 'permission'
+                                ? {
+                                      table_names: {
+                                          roles: 'roles',
+                                          permissions: 'permissions',
+                                          model_has_permissions: 'model_has_permissions',
+                                          model_has_roles: 'model_has_roles',
+                                          role_has_permissions: 'role_has_permissions',
+                                      },
+                                      column_names: {
+                                          role_pivot_key: 'role_id',
+                                          permission_pivot_key: 'permission_id',
+                                          model_morph_key: 'model_id',
+                                          team_foreign_key: 'team_id',
+                                      },
+                                  }
+                                : undefined,
+                    },
+                };
+                const provider: any = new PermissionServiceProvider(app);
+                provider.commands = (list: string[]) => registeredCmds.push(list);
+                provider.publishes = (paths: Record<string, string>, group: string) => published.push({ paths, group });
+                provider.register();
+                expect(registeredCmds[0]).toHaveLength(4);
+                expect(bindings['command.permission.create-role'](app)).toBeInstanceOf(CreateRoleCommand);
+                expect(bindings['command.permission.create-permission'](app)).toBeInstanceOf(CreatePermissionCommand);
+                expect(bindings['command.permission.cache-reset'](app)).toBeInstanceOf(CacheResetCommand);
+                expect(bindings['command.permission.show'](app)).toBeInstanceOf(ShowCommand);
+
+                // Default guard falsy branch inside permission singleton
+                const prevDefault = Guard.getDefaultName();
+                Guard.setDefaultName('');
+                try {
+                    const reg = bindings['permission'](app);
+                    expect(reg).toBeInstanceOf(PermissionRegistrar);
+                } finally {
+                    Guard.setDefaultName(prevDefault);
+                }
+
+                // boot() without basePath (uses process.cwd()), without permission/gate set on app
+                provider.boot();
+                const migPublish = published.find((p) => p.group === 'permission-migrations');
+                expect(Object.keys(migPublish!.paths)).toHaveLength(5);
+
+                // register() / boot() when commands & publishes methods are absent
+                const minimalProvider: any = new PermissionServiceProvider(app);
+                minimalProvider.commands = undefined;
+                minimalProvider.publishes = undefined;
+                minimalProvider.register();
+                minimalProvider.boot();
+            } finally {
+                fs.rmSync(tmpDir, { recursive: true, force: true });
+            }
+        });
+
+        test('Console commands fallback to global app() and handle omitted optional args', async () => {
+            const registrar = new PermissionRegistrar();
+            const originalApp = (globalThis as any).app;
+            (globalThis as any).app = (key: string) => (key === 'permission' ? registrar : null);
+            try {
+                const permCmd = new CreatePermissionCommand();
+                const permInfo: string[] = [];
+                permCmd.argument = (k: string) => (k === 'name' ? 'cli-perm' : undefined);
+                permCmd.info = (m: string) => permInfo.push(m);
+                await permCmd.handle();
+                expect(permInfo[0]).toContain('cli-perm');
+
+                const roleCmd = new CreateRoleCommand();
+                const roleInfo: string[] = [];
+                roleCmd.argument = (k: string) => (k === 'name' ? 'cli-role' : undefined);
+                roleCmd.info = (m: string) => roleInfo.push(m);
+                await roleCmd.handle();
+                expect(roleInfo[0]).toContain('cli-role');
+
+                const showCmd = new ShowCommand();
+                const showLines: string[] = [];
+                showCmd.argument = () => undefined;
+                showCmd.line = (m: string) => showLines.push(m);
+                await showCmd.handle();
+                expect(showLines[0]).toContain('cli-role');
+
+                // Empty output branch in ShowCommand
+                const emptySpy = jest.spyOn(PermissionCommands.prototype, 'show').mockResolvedValueOnce('');
+                const emptyLines: string[] = [];
+                showCmd.line = (m: string) => emptyLines.push(m);
+                await showCmd.handle();
+                expect(emptyLines[0]).toBe('No roles or permissions found.');
+                emptySpy.mockRestore();
+
+                const cacheCmd = new CacheResetCommand();
+                const cacheInfo: string[] = [];
+                cacheCmd.info = (m: string) => cacheInfo.push(m);
+                await cacheCmd.handle();
+                expect(cacheInfo[0]).toContain('flushed');
+            } finally {
+                if (originalApp === undefined) {
+                    delete (globalThis as any).app;
+                } else {
+                    (globalThis as any).app = originalApp;
+                }
+            }
+        });
+
+        test('CreatePermissionTables defaults to Schema facade when no schema arg passed', async () => {
+            const Schema = require('@ostro/support/facades/schema');
+            const created: string[] = [];
+            const dropped: string[] = [];
+            const createSpy = jest.spyOn(Schema, 'create').mockImplementation(async (name: any) => {
+                created.push(String(name));
+            });
+            const dropSpy = jest.spyOn(Schema, 'dropIfExists').mockImplementation(async (name: any) => {
+                dropped.push(String(name));
+            });
+            try {
+                const migration = new CreatePermissionTables({
+                    table_names: {
+                        roles: 'roles',
+                        permissions: 'permissions',
+                        model_has_permissions: 'model_has_permissions',
+                        model_has_roles: 'model_has_roles',
+                        role_has_permissions: 'role_has_permissions',
+                    },
+                    column_names: {
+                        role_pivot_key: 'role_id',
+                        permission_pivot_key: 'permission_id',
+                        model_morph_key: 'model_id',
+                        team_foreign_key: 'team_id',
+                    },
+                    teams: false,
+                });
+                await migration.up();
+                await migration.down();
+                expect(created).toHaveLength(5);
+                expect(dropped).toHaveLength(5);
+            } finally {
+                createSpy.mockRestore();
+                dropSpy.mockRestore();
+            }
+        });
+
+        test('HasRoles resolves registrar and gate from function-style globalThis.app()', () => {
+            const registrar = new PermissionRegistrar();
+            const fakeGate = { forUser: () => ({ allows: () => true }) };
+            const originalApp = (globalThis as any).app;
+            (globalThis as any).app = (key: string) => (key === 'permission' ? registrar : fakeGate);
+            try {
+                class BaseModel {
+                    id = 1;
+                }
+                class FnAppUser extends implement(BaseModel, HasRoles) {}
+                const u: any = new FnAppUser();
+                expect(u.resolvePermissionRegistrar()).toBe(registrar);
+                expect(u.resolveGate()).toBe(fakeGate);
+            } finally {
+                if (originalApp === undefined) {
+                    delete (globalThis as any).app;
+                } else {
+                    (globalThis as any).app = originalApp;
+                }
             }
         });
     });

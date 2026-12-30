@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-30
+
+### Changed
+- Split the combined permission migration stub into 5 individual OstroJS `Migration` class stubs (`create_permissions_table`, `create_roles_table`, `create_model_has_permissions_table`, `create_model_has_roles_table`, `create_role_has_permissions_table`) for both TypeScript and JavaScript, published with sequential `+1s` timestamps in foreign-key dependency order and reused idempotently on re-publish.
+- Aligned `PermissionServiceProvider.isTypeScript()` with `@ostro/console`, `@ostro/database`, and `@ostro/foundation` (config boolean + filesystem fallback).
+- Defaulted `CreatePermissionTables.up()` and `down()` to `@ostro/support/facades/schema`.
+
+### Fixed
+- Fixed `DatabasePermissionStore` compatibility with `@ostro/database` QueryBuilder by executing `.get()` on builders (with fallback for Knex/Collection wrappers) and extracting inserted IDs across SQLite, MySQL, and PostgreSQL (`[{ id }]` and `[id]`).
+
 ## [2.0.0] - 2026-12-30
 
 ### Added

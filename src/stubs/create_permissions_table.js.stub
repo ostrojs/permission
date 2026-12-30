@@ -1,0 +1,43 @@
+const Schema = require('@ostro/support/facades/schema');
+const Config = require('@ostro/support/facades/config');
+const Migration = require('@ostro/database/migration');
+const { requirePermissionConfig } = require('@ostro/permission');
+
+/**
+ * Class CreatePermissionsTable.
+ */
+class CreatePermissionsTable extends Migration {
+
+    /**
+     * Run the migrations.
+     *
+     * @returns {Promise<void>}
+     */
+    async up() {
+        const config = requirePermissionConfig(Config.get('permission'));
+        const { permissions } = config.table_names;
+
+        await Schema.create(permissions, function (table) {
+            table.bigIncrements('id').primary();
+            table.string('name');
+            table.string('guard_name');
+            table.timestamps(true, true);
+
+            table.unique(['name', 'guard_name']);
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     *
+     * @returns {Promise<void>}
+     */
+    async down() {
+        const config = requirePermissionConfig(Config.get('permission'));
+        const { permissions } = config.table_names;
+
+        await Schema.dropIfExists(permissions);
+    }
+}
+
+module.exports = CreatePermissionsTable;

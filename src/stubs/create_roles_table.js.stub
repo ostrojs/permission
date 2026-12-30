@@ -1,0 +1,53 @@
+const Schema = require('@ostro/support/facades/schema');
+const Config = require('@ostro/support/facades/config');
+const Migration = require('@ostro/database/migration');
+const { requirePermissionConfig } = require('@ostro/permission');
+
+/**
+ * Class CreateRolesTable.
+ */
+class CreateRolesTable extends Migration {
+
+    /**
+     * Run the migrations.
+     *
+     * @returns {Promise<void>}
+     */
+    async up() {
+        const config = requirePermissionConfig(Config.get('permission'));
+        const { roles } = config.table_names;
+        const { team_foreign_key } = config.column_names;
+        const teams = config.teams;
+
+        await Schema.create(roles, function (table) {
+            table.bigIncrements('id').primary();
+            if (teams) {
+                table.bigInteger(team_foreign_key).unsigned().nullable();
+                table.index(team_foreign_key, 'roles_team_foreign_key_index');
+            }
+            table.string('name');
+            table.string('guard_name');
+            table.timestamps(true, true);
+
+            if (teams) {
+                table.unique([team_foreign_key, 'name', 'guard_name']);
+            } else {
+                table.unique(['name', 'guard_name']);
+            }
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     *
+     * @returns {Promise<void>}
+     */
+    async down() {
+        const config = requirePermissionConfig(Config.get('permission'));
+        const { roles } = config.table_names;
+
+        await Schema.dropIfExists(roles);
+    }
+}
+
+module.exports = CreateRolesTable;

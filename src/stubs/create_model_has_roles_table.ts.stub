@@ -1,0 +1,65 @@
+import Schema from '@ostro/support/facades/schema';
+import Config from '@ostro/support/facades/config';
+import Migration from '@ostro/database/migration';
+import { requirePermissionConfig } from '@ostro/permission';
+import type { Blueprint } from '@ostro/contracts/database/blueprint';
+import type { IMigration } from '@ostro/contracts/database/migration';
+
+/**
+ * Class CreateModelHasRolesTable.
+ */
+class CreateModelHasRolesTable extends Migration implements IMigration {
+
+    /**
+     * Run the migrations.
+     *
+     * @returns {Promise<void>}
+     */
+    public override async up(): Promise<void> {
+        const config = requirePermissionConfig(Config.get('permission'));
+        const { roles, model_has_roles } = config.table_names;
+        const { role_pivot_key, model_morph_key, team_foreign_key } = config.column_names;
+        const teams = config.teams;
+
+        await Schema.create(model_has_roles, function (table: Blueprint) {
+            table.bigInteger(role_pivot_key).unsigned().notNullable();
+            table.string('model_type').notNullable();
+            table.bigInteger(model_morph_key).unsigned().notNullable();
+            table.index([model_morph_key, 'model_type'], 'model_has_roles_model_id_model_type_index');
+
+            table
+                .foreign(role_pivot_key)
+                .references('id')
+                .inTable(roles)
+                .onDelete('CASCADE');
+
+            if (teams) {
+                table.bigInteger(team_foreign_key).unsigned().notNullable();
+                table.index(team_foreign_key, 'model_has_roles_team_foreign_key_index');
+                table.primary(
+                    [team_foreign_key, role_pivot_key, model_morph_key, 'model_type'],
+                    'model_has_roles_role_model_type_primary'
+                );
+            } else {
+                table.primary(
+                    [role_pivot_key, model_morph_key, 'model_type'],
+                    'model_has_roles_role_model_type_primary'
+                );
+            }
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     *
+     * @returns {Promise<void>}
+     */
+    public override async down(): Promise<void> {
+        const config = requirePermissionConfig(Config.get('permission'));
+        const { model_has_roles } = config.table_names;
+
+        await Schema.dropIfExists(model_has_roles);
+    }
+}
+
+export default CreateModelHasRolesTable;

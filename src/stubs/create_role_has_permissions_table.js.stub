@@ -1,0 +1,57 @@
+const Schema = require('@ostro/support/facades/schema');
+const Config = require('@ostro/support/facades/config');
+const Migration = require('@ostro/database/migration');
+const { requirePermissionConfig } = require('@ostro/permission');
+
+/**
+ * Class CreateRoleHasPermissionsTable.
+ */
+class CreateRoleHasPermissionsTable extends Migration {
+
+    /**
+     * Run the migrations.
+     *
+     * @returns {Promise<void>}
+     */
+    async up() {
+        const config = requirePermissionConfig(Config.get('permission'));
+        const { permissions, roles, role_has_permissions } = config.table_names;
+        const { role_pivot_key, permission_pivot_key } = config.column_names;
+
+        await Schema.create(role_has_permissions, function (table) {
+            table.bigInteger(permission_pivot_key).unsigned().notNullable();
+            table.bigInteger(role_pivot_key).unsigned().notNullable();
+
+            table
+                .foreign(permission_pivot_key)
+                .references('id')
+                .inTable(permissions)
+                .onDelete('CASCADE');
+
+            table
+                .foreign(role_pivot_key)
+                .references('id')
+                .inTable(roles)
+                .onDelete('CASCADE');
+
+            table.primary(
+                [permission_pivot_key, role_pivot_key],
+                'role_has_permissions_permission_id_role_id_primary'
+            );
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     *
+     * @returns {Promise<void>}
+     */
+    async down() {
+        const config = requirePermissionConfig(Config.get('permission'));
+        const { role_has_permissions } = config.table_names;
+
+        await Schema.dropIfExists(role_has_permissions);
+    }
+}
+
+module.exports = CreateRoleHasPermissionsTable;

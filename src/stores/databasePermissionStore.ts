@@ -18,16 +18,40 @@ class DatabasePermissionStore implements PermissionStore {
         return typeof this.$db.table === 'function' ? this.$db.table(name) : this.$db(name);
     }
 
+    protected async executeSelect<T>(query: any): Promise<T[]> {
+        const result = typeof query?.get === 'function' ? await query.get() : await query;
+        if (Array.isArray(result)) {
+            return result;
+        }
+        if (result && typeof result.toArray === 'function') {
+            return result.toArray();
+        }
+        if (result && typeof result.all === 'function') {
+            return result.all();
+        }
+        return [];
+    }
+
+    protected async insertAndGetId(tableName: string, payload: Record<string, any>): Promise<number | string> {
+        const result = await this.table(tableName).insert(payload, 'id');
+        const first = Array.isArray(result) ? result[0] : result;
+        if (first && typeof first === 'object' && 'id' in first) {
+            return first.id;
+        }
+        return first;
+    }
+
     public async allPermissions(): Promise<PermissionRecord[]> {
-        return this.table(this.$config.table_names.permissions).select('*');
+        return this.executeSelect<PermissionRecord>(
+            this.table(this.$config.table_names.permissions).select('*')
+        );
     }
 
     public async createPermission(name: string, guardName: string): Promise<PermissionRecord> {
-        const result = await this.table(this.$config.table_names.permissions).insert({
+        const id = await this.insertAndGetId(this.$config.table_names.permissions, {
             name,
             guard_name: guardName,
         });
-        const id = Array.isArray(result) ? result[0] : result;
         return { id, name, guard_name: guardName };
     }
 
@@ -36,7 +60,7 @@ class DatabasePermissionStore implements PermissionStore {
         if (this.$config.teams && teamId !== null) {
             query.where(this.$config.column_names.team_foreign_key, teamId);
         }
-        return query.select('*');
+        return this.executeSelect<RoleRecord>(query.select('*'));
     }
 
     public async createRole(
@@ -48,18 +72,19 @@ class DatabasePermissionStore implements PermissionStore {
         if (this.$config.teams && teamId !== null) {
             payload[this.$config.column_names.team_foreign_key] = teamId;
         }
-        const result = await this.table(this.$config.table_names.roles).insert(payload);
-        const id = Array.isArray(result) ? result[0] : result;
+        const id = await this.insertAndGetId(this.$config.table_names.roles, payload);
         return { id, name, guard_name: guardName, ...(this.$config.teams ? { team_id: teamId } : {}) };
     }
 
     public async getRolePermissions(roleId: number | string): Promise<PermissionRecord[]> {
         const { permissions, role_has_permissions } = this.$config.table_names;
         const { permission_pivot_key, role_pivot_key } = this.$config.column_names;
-        return this.table(permissions)
-            .join(role_has_permissions, `${permissions}.id`, '=', `${role_has_permissions}.${permission_pivot_key}`)
-            .where(`${role_has_permissions}.${role_pivot_key}`, roleId)
-            .select(`${permissions}.*`);
+        return this.executeSelect<PermissionRecord>(
+            this.table(permissions)
+                .join(role_has_permissions, `${permissions}.id`, '=', `${role_has_permissions}.${permission_pivot_key}`)
+                .where(`${role_has_permissions}.${role_pivot_key}`, roleId)
+                .select(`${permissions}.*`)
+        );
     }
 
     public async attachPermissionToRole(roleId: number | string, permissionId: number | string): Promise<void> {
@@ -93,7 +118,7 @@ class DatabasePermissionStore implements PermissionStore {
         if (this.$config.teams && teamId !== null) {
             query.where(`${model_has_roles}.${team_foreign_key}`, teamId);
         }
-        return query.select(`${roles}.*`);
+        return this.executeSelect<RoleRecord>(query.select(`${roles}.*`));
     }
 
     public async attachRoleToModel(
@@ -148,7 +173,7 @@ class DatabasePermissionStore implements PermissionStore {
         if (this.$config.teams && teamId !== null) {
             query.where(`${model_has_permissions}.${team_foreign_key}`, teamId);
         }
-        return query.select(`${permissions}.*`);
+        return this.executeSelect<PermissionRecord>(query.select(`${permissions}.*`));
     }
 
     public async attachPermissionToModel(

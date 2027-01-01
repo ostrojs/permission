@@ -118,3 +118,26 @@ Please see [CHANGELOG.md](CHANGELOG.md) for recent changes.
 ## License
 
 The MIT License (MIT). Please see [LICENSE.md](LICENSE.md) for more information.
+
+## Multi-guard and teams
+
+A model can support more than one guard by declaring the guard names. Permission and role checks then use the matching guard when resolving records:
+
+```ts
+class User extends implement(Authenticatable, HasRoles) {
+  public $guardName: string[] = ['web', 'api'];
+}
+
+await user.hasPermissionTo('posts.read', 'api');
+```
+
+For team-scoped permissions, enable teams in the permission configuration and set the active team before checking permissions. The facade value is request-scoped, so clear or replace it when the request changes teams:
+
+```ts
+import { PermissionFacade } from '@ostro/permission';
+
+PermissionFacade.setPermissionsTeamId(team.id);
+await user.hasPermissionTo('posts.update', 'web');
+```
+
+The same guard can be supplied to route middleware with `permission:name,guard` or `role:name,guard`.

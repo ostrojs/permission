@@ -118,3 +118,24 @@ Please see [CHANGELOG.md](CHANGELOG.md) for recent changes.
 ## License
 
 The MIT License (MIT). Please see [LICENSE.md](LICENSE.md) for more information.
+
+## Multi-guard roles and permissions
+
+A role or permission can be scoped to a guard by using the `guard` field and the guard-qualified name in middleware. The `HasRoles` mixin keeps role checks on the user model, while `RoleMiddleware` and `PermissionMiddleware` protect routes.
+
+```ts
+await user.assignRole('editor', 'api');
+await user.hasRole('editor', 'api');
+await user.givePermissionTo('posts.read', 'api');
+await user.hasPermissionTo('posts.read', 'api');
+
+route.middleware('permission:api.posts.read,api')
+    .get('/api/posts', [PostsController, 'index']);
+```
+
+Use `role_or_permission` when either a role or a permission should authorize the request. Keep guard names explicit when the same user can authenticate through more than one guard.
+
+## Exception types
+
+Permission failures use the contracts exported by `@ostro/contracts`. Catch the contract type in the application exception handler instead of matching an error message.
+
